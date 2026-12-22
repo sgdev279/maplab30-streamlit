@@ -1,6 +1,6 @@
 import requests
 
-UA = {"User-Agent": "MapLab30/1.0 (+https://example.com)"}
+UA = {"User-Agent": "MapLab30/1.0 (+https://github.com/sgdev279/maplab30-streamlit)"}
 
 def nominatim_bbox(area_query: str):
     """Return (south, west, north, east) bbox for a place name using Nominatim."""

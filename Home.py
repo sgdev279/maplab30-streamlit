@@ -8,6 +8,7 @@ import leafmap.foliumap as leafmap
 from requests import RequestException
 
 from utils.aoi import nominatim_bbox
+from utils.coverage import coverage_zone, flag_covered
 from utils.osm import pois_by_keyvalue, pois_by_selectors
 
 st.set_page_config(
@@ -278,17 +279,12 @@ def compute_coverage(facilities: gpd.GeoDataFrame, villages: gpd.GeoDataFrame, b
             "villages": villages,
         }
 
-    buffer_m = buffer_km * 1000
-    facilities_m = facilities.to_crs(3857)
-    coverage_area = facilities_m.buffer(buffer_m)
-    coverage_union = coverage_area.unary_union
-    villages_m = villages.to_crs(3857)
-    villages = villages.copy()
-    villages["covered"] = villages_m.geometry.apply(lambda g: coverage_union.contains(g))
+    zone, crs = coverage_zone(facilities, buffer_km)
+    villages = flag_covered(villages, zone, crs)
     total_villages = len(villages)
     covered = int(villages["covered"].sum())
     pct = (covered / total_villages) * 100 if total_villages else 0
-    coverage_geo = gpd.GeoSeries([coverage_union], crs=3857).to_crs(4326)
+    coverage_geo = gpd.GeoSeries([zone], crs=crs).to_crs(4326)
     return {
         "total_villages": total_villages,
         "covered": covered,
@@ -426,7 +422,7 @@ def main():
                     - **Facilities** — Queried live from OpenStreetMap using curated tag selectors for agricultural infrastructure.
                     - **Villages** — OSM `place=village|hamlet` centroids to approximate settlement coverage.
                     - **Basemap & cropland overlay** — ArcGIS Living Atlas services for contextual cartography and cropland intensity.
-                    - **Distance metric** — Straight-line (Euclidean) buffer in Web Mercator. Consider road networks for routing-based studies.
+                    - **Distance metric** — Straight-line buffer in the local UTM zone. Consider road networks for routing-based studies.
                     """
                 )
             )

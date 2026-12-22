@@ -21,15 +21,19 @@ if run:
         extra = ""
         if filter_primary:
             # extra filter appended to the key filter in Overpass
-            extra = ']["highway"~"primary|secondary|tertiary|trunk|motorway"]'
+            extra = '["highway"~"primary|secondary|tertiary|trunk|motorway"]'
         gdf = lines_by_key(bbox, "highway", extra_filter=extra)
         if gdf.empty:
             st.warning("No streets found in this AOI.")
         else:
             # style by maxspeed
             gdf["maxspeed"] = gdf["tags"].apply(lambda t: t.get("maxspeed","unknown"))
-            # Use GeoJSON direct; leafmap will draw default styles. We'll keep a raw and an info layer.
-            m.add_geojson(leafmap.gdf_to_geojson(gdf[["geometry","name","maxspeed"]]), layer_name="Streets (info)")
+            gdf["color"] = gdf["maxspeed"].apply(speed_color)
+            m.add_geojson(
+                gdf[["geometry", "name", "maxspeed", "color"]].__geo_interface__,
+                layer_name="Streets by speed limit",
+                style_function=lambda f: {"color": f["properties"]["color"], "weight": 3},
+            )
             # A simple legend hint
             st.info("Legend (approx): ≤30 green • 50 lime • 70 yellow • 90 orange • >90 red • unknown gray")
             st.download_button("Download GeoJSON",

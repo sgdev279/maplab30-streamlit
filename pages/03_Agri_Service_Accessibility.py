@@ -4,6 +4,7 @@ import leafmap.foliumap as leafmap
 from shapely.geometry import Polygon
 
 from utils.aoi import nominatim_bbox
+from utils.coverage import coverage_zone, flag_covered
 from utils.osm import pois_by_keyvalue, pois_by_selectors
 
 
@@ -157,12 +158,8 @@ if run:
                 st.info(
                     "Villages sourced from OSM `place=village/hamlet`. Coverage uses straight-line distance."
                 )
-                buffer_m = buffer_km * 1000
-                facilities_m = facilities.to_crs(3857)
-                coverage_area = facilities_m.buffer(buffer_m)
-                coverage_union = coverage_area.unary_union
-                villages_m = villages.to_crs(3857)
-                villages["covered"] = villages_m.geometry.apply(lambda g: coverage_union.contains(g))
+                zone, crs = coverage_zone(facilities, buffer_km)
+                villages = flag_covered(villages, zone, crs)
                 total_villages = len(villages)
                 covered = int(villages["covered"].sum())
                 pct = (covered / total_villages) * 100 if total_villages else 0
@@ -182,7 +179,7 @@ if run:
                         f"{len(uncovered):,} villages fall outside the {buffer_km} km reach of mapped facilities."
                     )
 
-                coverage_geo = gpd.GeoSeries([coverage_union], crs=3857).to_crs(4326)
+                coverage_geo = gpd.GeoSeries([zone], crs=crs).to_crs(4326)
                 m.add_geojson(coverage_geo.__geo_interface__, layer_name=f"{buffer_km} km coverage")
                 m.add_points_from_xy(
                     villages,

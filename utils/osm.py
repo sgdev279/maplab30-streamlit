@@ -78,7 +78,7 @@ def lines_by_key(bbox, key, extra_filter=""):
     s, w, n, e = bbox
     q = f"""
     [out:json][timeout:25];
-    way["{key}"{extra_filter}]({s},{w},{n},{e});
+    way["{key}"]{extra_filter}({s},{w},{n},{e});
     out tags geom;
     """
     js = overpass(q)
