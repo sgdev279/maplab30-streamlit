@@ -1,53 +1,47 @@
-import streamlit as st
-import leafmap.foliumap as leafmap
 import geopandas as gpd
+import streamlit as st
+from requests import RequestException
+
 from utils.aoi import nominatim_bbox
+from utils.mapview import add_points, base_map, show
 from utils.osm import pois_by_keyvalue
 
-st.title("Day 01 — Essential Finder (Hospitals, ATMs, Pharmacies)")
-st.caption("OpenStreetMap + Overpass • Interactive map • Download results • #30DayMapChallenge")
+st.set_page_config(page_title="Essential services finder", layout="wide")
+st.title("Essential services finder")
 
-col1, col2 = st.columns([2,1], gap="large")
-with col2:
-    area = st.text_input("Area (city/district/campus):", "Ranchi, India")
-    poi_type = st.selectbox("What to find?", ["hospital","pharmacy","atm","bank","school","fuel","supermarket"])
-    limit = st.slider("Show top N nearest to map center", 10, 500, 100, 10)
-    run = st.button("Fetch & Analyze")
+with st.sidebar, st.form("controls"):
+    area = st.text_input("Area", "Ranchi, India")
+    kind = st.selectbox("Service", ["hospital", "pharmacy", "atm", "bank", "school", "fuel"])
+    limit = st.slider("Show the nearest", 10, 500, 100, 10)
+    submitted = st.form_submit_button("Find", type="primary")
 
-with col1:
-    m = leafmap.Map(minimap_control=False, draw_export=True)
-    m.add_basemap("CartoDB.Positron")
-    m.to_streamlit(height=640)
+if not submitted:
+    st.info("Choose an area and a service in the sidebar, then select **Find**.")
+    st.stop()
 
-if run:
-    try:
-        bbox = nominatim_bbox(area)
-        gdf = pois_by_keyvalue(bbox, "amenity", f"^{poi_type}$")
-        if gdf.empty:
-            st.warning("No POIs found. Try a broader area or a different type.")
-        else:
-            # center map by mean
-            ctr = [gdf.geometry.y.mean(), gdf.geometry.x.mean()]
-            m.set_center(ctr[1], ctr[0], 12)
+try:
+    bbox = nominatim_bbox(area)
+    found = pois_by_keyvalue(bbox, "amenity", f"^{kind}$")
+except (ValueError, RequestException) as exc:
+    st.error(f"Could not get map data. {exc}")
+    st.stop()
 
-            # compute simple 'distance to center' to rank within AOI
-            gdf = gdf.copy()
-            gdf["dist_deg"] = ((gdf.geometry.x - ctr[1])**2 + (gdf.geometry.y - ctr[0])**2) ** 0.5
-            gdf = gdf.sort_values("dist_deg").head(limit)
+if found.empty:
+    st.warning("OpenStreetMap has none of these here. Try a wider area.")
+    st.stop()
 
-            # show on map
-            m.add_points_from_xy(
-                gdf, x="lon", y="lat", layer_name=f"{poi_type}s",
-                popup=["name","key","type"], icon_colors=["red"]*len(gdf)
-            )
-            m.to_streamlit(height=640)
+south, west, north, east = bbox
+centre = gpd.GeoSeries.from_xy([(west + east) / 2], [(south + north) / 2], crs=4326)
+crs = centre.estimate_utm_crs()
+found["km_from_centre"] = (found.to_crs(crs).distance(centre.to_crs(crs).iloc[0]) / 1000).round(2)
+nearest = found.sort_values("km_from_centre").head(limit)
 
-            st.subheader("Top results")
-            st.dataframe(gdf[["name","lon","lat"]])
-
-            st.download_button("Download GeoJSON",
-                               data=gdf.to_json(),
-                               file_name=f"{poi_type}_{area.replace(',','_')}.geojson",
-                               mime="application/geo+json")
-    except Exception as e:
-        st.error(str(e))
+st.write(f"Showing {len(nearest):,} of {len(found):,}, nearest to the centre of the area first.")
+m = base_map(bbox)
+add_points(m, nearest, kind.title(), "#c62828", ["name", "km_from_centre"])
+show(m)
+st.dataframe(nearest[["name", "km_from_centre", "lat", "lon"]], hide_index=True)
+st.download_button(
+    "Download (GeoJSON)", nearest.to_json(), f"{kind}.geojson", "application/geo+json", on_click="ignore"
+)
+st.caption("Map data © OpenStreetMap contributors.")

@@ -1,9 +1,6 @@
-streamlit
+streamlit>=1.43
 geopandas>=1.0
 shapely
 pyproj
 folium
-leafmap
 requests
-pandas
-numpy

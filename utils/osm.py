@@ -2,13 +2,35 @@ import requests
 import geopandas as gpd
 from shapely.geometry import LineString
 
-OVERPASS = "https://overpass-api.de/api/interpreter"
-UA = {"User-Agent": "MapLab30/1.0"}
+# Public servers are often busy. Each query tries the next one on failure, and
+# the last server that worked goes first next time.
+OVERPASS_SERVERS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.openstreetmap.fr/api/interpreter",
+]
+UA = {"User-Agent": "MapLab30/1.0 (+https://github.com/sgdev279/maplab30-streamlit)"}
+
 
 def overpass(query: str):
-    r = requests.post(OVERPASS, data={"data": query}, headers=UA, timeout=60)
-    r.raise_for_status()
-    return r.json()
+    """Run a query on the first server that returns a complete answer."""
+    problems = []
+    for url in list(OVERPASS_SERVERS):
+        try:
+            r = requests.post(url, data={"data": query}, headers=UA, timeout=(5, 35))
+            r.raise_for_status()
+            result = r.json()
+        except requests.RequestException as exc:
+            problems.append(f"{url}: {exc}")
+            continue
+        # A timed-out query still returns 200, with the reason in "remark".
+        if "error" in result.get("remark", ""):
+            problems.append(f"{url}: {result['remark']}")
+            continue
+        OVERPASS_SERVERS.remove(url)
+        OVERPASS_SERVERS.insert(0, url)
+        return result
+    raise requests.RequestException("No map data server answered. " + " | ".join(problems))
+
 
 def _elements_to_gdf(elements, key_hint=None):
     recs = []
